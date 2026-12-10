@@ -17,6 +17,7 @@ import Pill from '../../../components/Pill';
 import SparkedLogo from '../../../components/SparkedLogo';
 import { useAuth } from '../../../lib/auth';
 import { useEngagement } from '../../../lib/engagement';
+import type { HoursWindow } from '../../../lib/eventHours';
 import { hasEnded, savedBucket, type SavedBucket } from '../../../lib/eventTime';
 import { enterActivates } from '../../../lib/linkKeyboard';
 import { useGoToMain } from '../../../lib/navigation';
@@ -45,6 +46,10 @@ interface SavedEventRow {
   /** authenticated SELECT granted by 0036 PART E (behaviour-checked by
    * qa-0036 2m/2n/2p, 2026-11-06). */
   location_approximate: boolean;
+  /** Daily hours. authenticated SELECT granted by 0039 PART A; direct reads
+   * behaviour-checked per policy branch by qa-0039 7a–7d (host, stranger,
+   * attendee, no-attendance control; evidence commit a2dad12, 2026-11-24). */
+  hours: HoursWindow[] | null;
   /** Set once the host withdrew the listing (0019). Read-only to clients; the
    * server decides whether such a row reaches us at all (0022 attendee-history
    * branch), these two only decide how it is filed and rendered. */
@@ -190,7 +195,7 @@ export default function Saved() {
         // tier_id is read ONLY to derive the stripe lane (laneFor) — it is never
         // rendered and never reaches FeedEvent, per the locked consumer-facing
         // rule that keeps tier off the card.
-        'id,title,tier_id,starts_at,ends_at,venue_name,entry_fee_cents,rsvp_count,curbside_anonymous,location_approximate,archived_at,deleted_at,workspaces(name),event_categories(category_id)',
+        'id,title,tier_id,starts_at,ends_at,venue_name,entry_fee_cents,rsvp_count,curbside_anonymous,location_approximate,hours,archived_at,deleted_at,workspaces(name),event_categories(category_id)',
       )
       .in('id', ids)
       .eq('status', 'published')
@@ -240,6 +245,7 @@ export default function Saved() {
         categories: r.event_categories.map((c) => c.category_id),
         lane: laneFor(r.tier_id),
         location_approximate: r.location_approximate,
+        hours: r.hours,
       };
       // Ended events split off BEFORE bucketing. savedBucket reads starts_at
       // against two forward-looking windows only, so anything in the past fell

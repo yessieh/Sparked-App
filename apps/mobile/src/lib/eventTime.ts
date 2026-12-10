@@ -3,6 +3,8 @@
 // no stored display strings, no polling/subscriptions to keep time current).
 // Ported from the prototype's eventCountdown logic.
 
+import { clock, hhmmOf, type HoursWindow } from './eventHours';
+
 export interface Countdown {
   /** Big Montserrat value, e.g. "4h", "2", "NOW" */
   big: string;
@@ -31,6 +33,84 @@ export function eventCountdown(
   if (hours < 24) return { big: `${hours}h`, label: 'STARTS IN', live: false };
   const days = Math.round(hours / 24);
   return { big: `${days}`, label: days === 1 ? 'DAY' : 'DAYS', live: false };
+}
+
+export interface EventStatus extends Countdown {
+  /** Event Detail's clock row in words — "Open now · until 4:00pm". Null
+   *  when the event has no daily hours, or has not started or has ended (the
+   *  countdown alone says it then). */
+  words: string | null;
+}
+
+/** "4PM", "4:30PM" — the countdown column's short clock. */
+function shortClock(d: Date): string {
+  const h = d.getHours();
+  const m = d.getMinutes();
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}${h >= 12 ? 'PM' : 'AM'}`;
+}
+
+/**
+ * THE status of an event, for every countdown column and Event Detail's clock
+ * row (stage 4a). hours = null is EXACTLY eventCountdown.
+ *
+ * With daily hours, between its first opening and its last closing:
+ *   inside ANY window  → NOW,  "UNTIL 4PM"   (an 8pm–1am window is open at 12:30am)
+ *   next opening today → "8AM", "OPENS TODAY"
+ *   next opening later → "SUN", "OPENS 8AM"
+ * Before the first opening and after the last closing it is eventCountdown's
+ * own verdict — STARTS IN / DAYS, ENDED — because starts_at / ends_at ARE the
+ * first opening and last closing (0039 hours_span_mismatch), so hasEnded and
+ * this can never disagree.
+ */
+export function eventStatus(
+  startsAtISO: string,
+  endsAtISO: string | null | undefined,
+  hours: HoursWindow[] | null | undefined,
+  now: Date = new Date(),
+): EventStatus {
+  const base = eventCountdown(startsAtISO, endsAtISO, now);
+  if (!hours || hours.length === 0) return { ...base, words: null };
+  const t = now.getTime();
+  if (t < Date.parse(hours[0].opens_at) || t >= Date.parse(hours[hours.length - 1].closes_at)) {
+    return { ...base, words: null };
+  }
+
+  const inside = hours.find((w) => t >= Date.parse(w.opens_at) && t < Date.parse(w.closes_at));
+  if (inside) {
+    const c = new Date(inside.closes_at);
+    return { big: 'NOW', label: `UNTIL ${shortClock(c)}`, live: true, words: `Open now · until ${clock(hhmmOf(c))}` };
+  }
+
+  // Between windows: t is before the last closing, so a next opening exists.
+  const next = hours.find((w) => Date.parse(w.opens_at) > t) as HoursWindow;
+  const o = new Date(next.opens_at);
+  const today = localDayKey(now.toISOString());
+  if (localDayKey(next.opens_at) === today) {
+    return { big: shortClock(o), label: 'OPENS TODAY', live: false, words: `Opens today ${clock(hhmmOf(o))}` };
+  }
+  const weekday = o.toLocaleDateString(undefined, { weekday: 'short' });
+  // "Closed today" only if today has no window at all; after today's closing
+  // it is "Closed now" — the event WAS open today.
+  const openedToday = hours.some((w) => localDayKey(w.opens_at) === today);
+  return {
+    big: weekday.toUpperCase(),
+    label: `OPENS ${shortClock(o)}`,
+    live: false,
+    words: `${openedToday ? 'Closed now' : 'Closed today'} · opens ${weekday} ${clock(hhmmOf(o))}`,
+  };
+}
+
+/** Font scale for a countdown value: "8:30AM" is twice the width of "NOW",
+ *  and the column is fixed. Short values keep the design size. */
+export function countdownScale(big: string): number {
+  return big.length <= 4 ? 1 : 0.68;
+}
+
+/** Letter spacing for a countdown label. "OPENS TODAY" at the design's 1px
+ *  needs 72px and Event Detail's column holds 68 (measured 2026-11-27, 390px);
+ *  0.4px brings it to 65. Labels up to 9 characters keep 1px. */
+export function countdownLabelSpacing(label: string): number {
+  return label.length <= 9 ? 1 : 0.4;
 }
 
 /**

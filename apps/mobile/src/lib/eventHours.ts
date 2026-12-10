@@ -247,6 +247,79 @@ function summarize(i: HoursInput, days: Pick<EffectiveDay, 'ymd' | 'open' | 'clo
   ].join(' · ');
 }
 
+// ---------------------------------------------------------------------------
+// DISPLAY (stage 4a) — reading a stored `hours` back. Every clock here is the
+// VIEWER's device zone (architecture lock: time is derived on-device), which
+// for a local event is the host's zone too.
+// ---------------------------------------------------------------------------
+
+/** A Date's device-local wall clock as 'HH:MM'. */
+export function hhmmOf(d: Date): string {
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** The calendar days the hours cover: the first opening's day to the last
+ *  opening's. A last window closing past midnight does not add a day. */
+function hoursDayList(hours: HoursWindow[]): string[] {
+  const first = localYMD(hours[0].opens_at);
+  const last = localYMD(hours[hours.length - 1].opens_at);
+  const out: string[] = [];
+  for (let d = first; d <= last && out.length <= HOURS_MAX_DAYS; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+export interface HoursDay {
+  ymd: string;
+  /** "Fri, Nov 27". */
+  label: string;
+  /** "8:00am–4:00pm", "12:00pm (noon)–4:00pm"; null when closed. */
+  times: string | null;
+  today: boolean;
+}
+
+/** One entry per calendar day of the span, closed days included — Event
+ *  Detail's HOURS section. */
+export function hoursDays(hours: HoursWindow[], now: Date = new Date()): HoursDay[] {
+  const today = ymdOf(now);
+  const byDay = new Map(hours.map((w) => [localYMD(w.opens_at), w]));
+  return hoursDayList(hours).map((ymd) => {
+    const w = byDay.get(ymd);
+    return {
+      ymd,
+      label: dayLabel(ymd),
+      times: w ? clockRange(hhmmOf(new Date(w.opens_at)), hhmmOf(new Date(w.closes_at))) : null,
+      today: ymd === today,
+    };
+  });
+}
+
+/** A card's two lines for an event with daily hours:
+ *  "Fri, Nov 27 – Sun, Nov 29" / "Daily 8:00am–2:00pm" or
+ *  "Hours vary · Sat closed". Closed days are named after either form, so
+ *  "Daily" never hides a day the event is shut. */
+export function hoursCardLines(hours: HoursWindow[]): { dates: string; hours: string } {
+  const days = hoursDayList(hours);
+  const clocks = hours.map((w) => `${hhmmOf(new Date(w.opens_at))}-${hhmmOf(new Date(w.closes_at))}`);
+  const same = clocks.every((c) => c === clocks[0]);
+  const first = new Date(hours[0].opens_at);
+  const open = new Set(hours.map((w) => localYMD(w.opens_at)));
+  const closed = days
+    .filter((d) => !open.has(d))
+    .map((d) =>
+      new Date(`${d}T12:00:00`).toLocaleDateString(
+        undefined,
+        // Weekday names repeat past a week; dates don't.
+        days.length <= 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' },
+      ),
+    )
+    .map((name) => `${name} closed`);
+  const lead = same ? `Daily ${clockRange(hhmmOf(first), hhmmOf(new Date(hours[0].closes_at)))}` : 'Hours vary';
+  return {
+    dates: `${dayLabel(days[0])} – ${dayLabel(days[days.length - 1])}`,
+    hours: [lead, ...closed].join(' · '),
+  };
+}
+
 /** 0039's named errors in plain words. The forms should never reach these.
  *  Null when the message is not one of them. */
 export function hoursErrorMessage(message: string): string | null {

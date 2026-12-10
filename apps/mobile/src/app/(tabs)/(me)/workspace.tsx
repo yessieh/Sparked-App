@@ -40,6 +40,7 @@ import {
 import { GradientButton } from '../../../components/AuthControls';
 import { DIALOG_BACKDROP, dialogBodyColor, dialogCardSurface } from '../../../components/dialogSurface';
 import EventStub, { type FeedEvent } from '../../../components/EventStub';
+import type { HoursWindow } from '../../../lib/eventHours';
 import { hasEnded } from '../../../lib/eventTime';
 import { enterActivates } from '../../../lib/linkKeyboard';
 import { backOr, useGoToMain } from '../../../lib/navigation';
@@ -76,10 +77,14 @@ interface WorkspaceEventRow {
   deleted_at: string | null;
   archived_at: string | null;
   event_categories: { category_id: string }[];
+  /** Daily hours. authenticated SELECT granted by 0039 PART A; the host's own
+   * read (branch 1) behaviour-checked by qa-0039 7a (evidence commit a2dad12,
+   * 2026-11-24). */
+  hours: HoursWindow[] | null;
 }
 
 const EVENT_COLUMNS =
-  'id,title,tier_id,starts_at,ends_at,venue_name,entry_fee_cents,rsvp_count,deleted_at,archived_at,event_categories(category_id)';
+  'id,title,tier_id,starts_at,ends_at,venue_name,entry_fee_cents,rsvp_count,deleted_at,archived_at,hours,event_categories(category_id)';
 
 type Counts = Map<string, { rsvps: number; saves: number }>;
 
@@ -591,6 +596,7 @@ function WorkspaceDetail({
         rsvp_count: r.rsvp_count,
         categories: r.event_categories.map((c) => c.category_id),
         lane: laneFor(r.tier_id),
+        hours: r.hours,
       };
       // Archived events go into their own section (0019).
       if (r.archived_at) {

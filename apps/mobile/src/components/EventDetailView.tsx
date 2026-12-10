@@ -21,7 +21,9 @@ import Svg, { Path, Rect } from 'react-native-svg';
 
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { GOING_COUNT_MIN } from '../lib/engagement';
-import { eventCountdown, eventWhen } from '../lib/eventTime';
+import { hoursCardLines, hoursDays, type HoursWindow } from '../lib/eventHours';
+import { countdownLabelSpacing, countdownScale, eventStatus, eventWhen } from '../lib/eventTime';
+import { useMinuteNow } from '../lib/useMinuteNow';
 import { enterActivates } from '../lib/linkKeyboard';
 import { brand, useTheme } from '../theme';
 import { categoryColor, laneFor, laneStripeColor } from '../theme/categoryColors';
@@ -66,6 +68,9 @@ export interface EventDetailData {
   /** True when the event is pinned to a TOWN centre because its address was
    *  not on the map (0035). Distances from it are approximate. */
   location_approximate: boolean;
+  /** Daily hours (0039), or null = open the whole span. Absent / null render
+   *  exactly as before stage 4a. */
+  hours?: HoursWindow[] | null;
 }
 
 /** Ticket-row icons (prototype _SIcon paths). */
@@ -230,8 +235,18 @@ export default function EventDetailView({
   // pointing it at the lane would render every site map one color, since site
   // maps are Plus-only and Plus is never Curbside. See theme/categoryColors.ts.
   const siteMapTint = categoryColor(cats);
-  const cd = eventCountdown(event.starts_at, event.ends_at);
+  // Minute tick so the status stays current — local only, never a backend
+  // poll (architecture lock #4). `now` is passed in; see lib/useMinuteNow.
+  const now = useMinuteNow();
+  const cd = eventStatus(event.starts_at, event.ends_at, event.hours, now);
   const when = eventWhen(event.starts_at, event.ends_at);
+  // Daily hours: the calendar row names the date range, the clock row today's
+  // status in words — or, before the first opening / after the last closing,
+  // the card's hours line ("Daily 8:00am–2:00pm").
+  const hours = event.hours && event.hours.length > 0 ? event.hours : null;
+  const hoursLines = hours ? hoursCardLines(hours) : null;
+  const dateRow = hoursLines ? hoursLines.dates : when.dateRow;
+  const timeRow = hoursLines ? (cd.words ?? hoursLines.hours) : when.timeRow;
   const shots = photos ?? placeholderPhotos(event.id, event.tier_id, stripe);
   const stripeColor = stampAnim.interpolate({
     inputRange: [0, 1],
@@ -299,13 +314,13 @@ export default function EventDetailView({
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
                   <RowIcon kind="cal" color={brand.flameRed} />
                   <Text style={{ fontFamily: theme.fonts.bodySemiBold, fontSize: 13.5, color: theme.colors.textMuted }}>
-                    {when.dateRow}
+                    {dateRow}
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
                   <RowIcon kind="clock" color={brand.flameRed} />
                   <Text style={{ fontFamily: theme.fonts.bodySemiBold, fontSize: 13.5, color: theme.colors.textMuted }}>
-                    {when.timeRow}
+                    {timeRow}
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 11 }}>
@@ -347,7 +362,7 @@ export default function EventDetailView({
                   style={{
                     fontFamily: theme.fonts.displayBlack,
                     fontWeight: '900',
-                    fontSize: 30,
+                    fontSize: 30 * countdownScale(cd.big),
                     lineHeight: 31,
                     color: cd.live ? brand.flameRed : brand.sparkGold,
                   }}
@@ -358,7 +373,7 @@ export default function EventDetailView({
                   style={{
                     fontFamily: theme.fonts.bodySemiBold,
                     fontSize: 8.5,
-                    letterSpacing: 1,
+                    letterSpacing: countdownLabelSpacing(cd.label),
                     textTransform: 'uppercase',
                     color: theme.colors.textMuted,
                     marginTop: 7,
@@ -470,6 +485,60 @@ export default function EventDetailView({
                 <MarkdownText value={event.description} size={15} />
               </View>
             ) : null}
+
+            {/* HOURS — daily-hours events only (stage 4a), the LOCATION /
+                ORGANIZER anatomy. One plain-text row per day of the span, so
+                a screen reader's Down arrow reads each day in order. "Today"
+                is a word, closed days say "Closed": no colour-only cue.
+                textMuted for "Closed" sits on the bare page (theme bg), where
+                it is 4.57:1 dark (ACCESSIBILITY.md Entry 2; it is 4.32:1 on a
+                card, so this section must stay off one). */}
+            {hours && (
+              <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.divider, paddingTop: 18, marginBottom: 22 }}>
+                <Text style={{ fontFamily: theme.fonts.bodySemiBold, fontSize: theme.fontSizes.eyebrow, fontWeight: '900', letterSpacing: 2.2, textTransform: 'uppercase', color: brand.ignitionGold }}>
+                  Hours
+                </Text>
+                <View role="list" style={{ marginTop: 10 }}>
+                  {hoursDays(hours, now).map((d) => (
+                    <View
+                      key={d.ymd}
+                      role="listitem"
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36, paddingVertical: 6 }}
+                    >
+                      <Text style={{ width: 104, fontFamily: theme.fonts.displayBlack, fontWeight: '900', fontSize: 14, letterSpacing: -0.14, color: theme.colors.text }}>
+                        {d.label}
+                      </Text>
+                      <Text
+                        style={{
+                          flex: 1,
+                          fontFamily: theme.fonts.bodyMedium,
+                          fontSize: 13,
+                          lineHeight: 18,
+                          color: d.times ? theme.colors.text : theme.colors.textMuted,
+                        }}
+                      >
+                        {d.times ?? 'Closed'}
+                      </Text>
+                      {d.today ? (
+                        <View
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 2,
+                            borderRadius: 9999,
+                            borderWidth: 1,
+                            borderColor: theme.colors.borderStrong,
+                          }}
+                        >
+                          <Text style={{ fontFamily: theme.fonts.bodySemiBold, fontSize: 11, fontWeight: '800', color: theme.colors.text }}>
+                            Today
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
 
             {event.address && (
               <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.divider, paddingTop: 18, marginBottom: 22 }}>

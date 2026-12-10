@@ -25,10 +25,12 @@ import { Perforation } from '../../../components/EventStub';
 import SparkedLogo from '../../../components/SparkedLogo';
 import { useAuth } from '../../../lib/auth';
 import { useEngagement } from '../../../lib/engagement';
-import { eventCountdown } from '../../../lib/eventTime';
+import type { HoursWindow } from '../../../lib/eventHours';
+import { countdownLabelSpacing, countdownScale, eventCountdown, eventStatus } from '../../../lib/eventTime';
 import { enterActivates } from '../../../lib/linkKeyboard';
 import { useGoToMain } from '../../../lib/navigation';
 import { useOrigin } from '../../../lib/origin';
+import { useMinuteNow } from '../../../lib/useMinuteNow';
 import { supabase } from '../../../lib/supabase';
 import {
   useMyWorkspace,
@@ -357,6 +359,10 @@ interface NextSavedEvent {
   title: string;
   starts_at: string;
   ends_at: string | null;
+  /** Daily hours. authenticated SELECT granted by 0039 PART A; direct reads
+   * behaviour-checked per policy branch by qa-0039 7a–7d (evidence commit
+   * a2dad12, 2026-11-24). */
+  hours: HoursWindow[] | null;
 }
 
 // SAVED — the workspace card's anatomy (icon chip + eyebrow + chevron, then a
@@ -364,9 +370,9 @@ interface NextSavedEvent {
 // Saved tab. The body is a ticket fragment: title | perforation | countdown,
 // the same three-part reading the EventStub gives everywhere else.
 //
-// Countdown derives on-device from starts_at at render time (architecture lock
-// #4 — no polling, no ticking timer), so it re-reads whenever the hub is
-// focused. Same as EventStub: neither surface ticks.
+// Status derives on-device (architecture lock #4 — no polling): eventStatus,
+// the same function as every card, re-evaluated by the same 60s LOCAL tick
+// (lib/useMinuteNow), so "NOW / UNTIL 4PM" turns over without a refetch.
 function SavedPreviewCard({ theme, event, loading, onPress, onExplore }: {
   theme: Theme;
   event: NextSavedEvent | null;
@@ -374,7 +380,8 @@ function SavedPreviewCard({ theme, event, loading, onPress, onExplore }: {
   onPress: () => void;
   onExplore: () => void;
 }) {
-  const cd = event ? eventCountdown(event.starts_at, event.ends_at) : null;
+  const now = useMinuteNow();
+  const cd = event ? eventStatus(event.starts_at, event.ends_at, event.hours, now) : null;
   const block = (width: number, height: number) => (
     <View style={{ width, height, borderRadius: 7, backgroundColor: 'rgba(255,255,255,0.05)' }} />
   );
@@ -501,7 +508,7 @@ function SavedPreviewCard({ theme, event, loading, onPress, onExplore }: {
               style={{
                 fontFamily: theme.fonts.displayBlack,
                 fontWeight: '900',
-                fontSize: 22,
+                fontSize: 22 * countdownScale(cd.big),
                 lineHeight: 24,
                 color: cd.live ? brand.flameRed : brand.sparkGold,
               }}
@@ -512,7 +519,7 @@ function SavedPreviewCard({ theme, event, loading, onPress, onExplore }: {
               style={{
                 fontFamily: theme.fonts.bodySemiBold,
                 fontSize: 8,
-                letterSpacing: 1,
+                letterSpacing: countdownLabelSpacing(cd.label),
                 textTransform: 'uppercase',
                 color: theme.colors.textMuted,
                 marginTop: 4,
@@ -589,7 +596,7 @@ function SignedInMe() {
       // running, or running under the no-end-time grace window.
       const { data, error } = await supabase
         .from('events')
-        .select('id,title,starts_at,ends_at')
+        .select('id,title,starts_at,ends_at,hours')
         .in('id', ids)
         .eq('status', 'published')
         .is('deleted_at', null)

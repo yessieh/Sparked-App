@@ -33,7 +33,9 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { GOING_COUNT_MIN } from '../lib/engagement';
-import { eventCountdown, eventWhen } from '../lib/eventTime';
+import { hoursCardLines, type HoursWindow } from '../lib/eventHours';
+import { countdownLabelSpacing, countdownScale, eventStatus, eventWhen } from '../lib/eventTime';
+import { useMinuteNow } from '../lib/useMinuteNow';
 import { brand, useTheme } from '../theme';
 import { laneStripeColor, type EventLane } from '../theme/categoryColors';
 
@@ -68,6 +70,9 @@ export interface FeedEvent {
    * would qualify nothing.
    */
   location_approximate?: boolean;
+  /** Daily hours (0039): one window per open day, or null = open the whole
+   *  span. Absent and null render exactly as before stage 4a. */
+  hours?: HoursWindow[] | null;
 }
 
 /**
@@ -555,11 +560,34 @@ function titleLinkProps(onTap: (() => void) | undefined): Record<string, unknown
 
 /** The card's date line(s), both variants. A span of 24 hours or more gets
  *  two fixed lines, Starts / Ends — one wrapping range line cut off the end
- *  time at 390px (measured 2026-11-03; ruled by Jas the same day). */
-function WhenLines({ startsAt, endsAt }: { startsAt: string; endsAt: string | null }) {
+ *  time at 390px (measured 2026-11-03; ruled by Jas the same day).
+ *  Daily hours (stage 4a) take the same two lines: the date range, then
+ *  "Daily 8:00am–2:00pm" / "Hours vary · Sat closed" — no height change. */
+function WhenLines({
+  startsAt,
+  endsAt,
+  hours,
+}: {
+  startsAt: string;
+  endsAt: string | null;
+  hours?: HoursWindow[] | null;
+}) {
   const theme = useTheme();
   const when = eventWhen(startsAt, endsAt);
   const style = [styles.metaLine, { color: theme.colors.textMuted, fontFamily: theme.fonts.bodyMedium }];
+  if (hours && hours.length > 0) {
+    const lines = hoursCardLines(hours);
+    return (
+      <>
+        <Text numberOfLines={1} style={style}>
+          {lines.dates}
+        </Text>
+        <Text numberOfLines={1} style={style}>
+          {lines.hours}
+        </Text>
+      </>
+    );
+  }
   if (!when.multiDay) {
     return (
       <Text numberOfLines={1} style={style}>
@@ -593,17 +621,14 @@ export default function EventStub({
   blockedBy,
 }: EventStubProps) {
   const theme = useTheme();
-  // Minute tick so the countdown stays current — local re-render only, never
-  // a backend poll (architecture lock #4).
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 60000);
-    return () => clearInterval(id);
-  }, []);
+  // Minute tick so the countdown stays current — local only, never a backend
+  // poll (architecture lock #4). `now` is passed in; see lib/useMinuteNow.
+  const now = useMinuteNow();
 
   const cats = event.categories ?? [];
   const stripe = laneStripeColor(event.lane, theme.colors);
-  const cd = eventCountdown(event.starts_at, event.ends_at);
+  const cd = eventStatus(event.starts_at, event.ends_at, event.hours, now);
+  const cdScale = countdownScale(cd.big);
   // PRESENCE, not truthiness — 0.4 mi past the radius is still overflow.
   const stepped = pastRadiusMi != null;
   // Spread LAST into the shell style, and `null` when absent — so an
@@ -674,7 +699,7 @@ export default function EventStub({
           >
             {event.title}
           </Text>
-          <WhenLines startsAt={event.starts_at} endsAt={event.ends_at} />
+          <WhenLines startsAt={event.starts_at} endsAt={event.ends_at} hours={event.hours} />
           {/* Last-resort label for an anonymous curbside post with no venue.
               "Local host", never "verified" — Sparked verifies nobody. */}
           <Text numberOfLines={1} style={[styles.metaLine, { color: theme.colors.textMuted, fontFamily: theme.fonts.bodyMedium }]}>
@@ -729,7 +754,7 @@ export default function EventStub({
               style={{
                 fontFamily: theme.fonts.displayBlack,
                 fontWeight: '900',
-                fontSize: 22,
+                fontSize: 22 * cdScale,
                 lineHeight: 24,
                 color: cd.live ? brand.flameRed : brand.sparkGold,
               }}
@@ -740,7 +765,7 @@ export default function EventStub({
               style={{
                 fontFamily: theme.fonts.bodySemiBold,
                 fontSize: 8,
-                letterSpacing: 1,
+                letterSpacing: countdownLabelSpacing(cd.label),
                 textTransform: 'uppercase',
                 color: theme.colors.textMuted,
                 marginTop: 4,
@@ -838,7 +863,7 @@ export default function EventStub({
             >
               {event.title}
             </Text>
-            <WhenLines startsAt={event.starts_at} endsAt={event.ends_at} />
+            <WhenLines startsAt={event.starts_at} endsAt={event.ends_at} hours={event.hours} />
             <Text numberOfLines={1} style={[styles.metaLine, { color: theme.colors.textMuted, fontFamily: theme.fonts.bodyMedium }]}>
               {event.venue_name ?? event.organizer_name ?? 'Local host'}
               {distanceSuffix(event.distance_miles, event.location_approximate)}
@@ -879,7 +904,7 @@ export default function EventStub({
                 style={{
                   fontFamily: theme.fonts.displayBlack,
                   fontWeight: '900',
-                  fontSize: 24,
+                  fontSize: 24 * cdScale,
                   lineHeight: 26,
                   color: cd.live ? brand.flameRed : brand.sparkGold,
                 }}
@@ -890,7 +915,7 @@ export default function EventStub({
                 style={{
                   fontFamily: theme.fonts.bodySemiBold,
                   fontSize: 8,
-                  letterSpacing: 1,
+                  letterSpacing: countdownLabelSpacing(cd.label),
                   textTransform: 'uppercase',
                   color: theme.colors.textMuted,
                   marginTop: 4,

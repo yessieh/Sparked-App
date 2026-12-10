@@ -1069,8 +1069,10 @@ export default function EventWizard() {
       // form), so this is always 'paid' — derived through laneFor anyway rather
       // than hardcoded, so the rule lives in exactly one place.
       lane: laneFor(tier),
+      // The SAME build the insert sends (buildHours above).
+      hours,
     }),
-    [title, startsAt, endsAt, venueName, address, feeCents, cats, workspaceName, tier],
+    [title, startsAt, endsAt, hours, venueName, address, feeCents, cats, workspaceName, tier],
   );
 
   /** The draft as the real Event Detail sees it. Note publish_fee_cents has no
@@ -1098,8 +1100,9 @@ export default function EventWizard() {
       workspace_id: null,
       cancelled_at: null,
       location_approximate: pin?.approximate ?? false,
+      hours,
     }),
-    [title, desc, workspaceName, tier, startsAt, endsAt, venueName, address, feeCents, cats, pin],
+    [title, desc, workspaceName, tier, startsAt, endsAt, hours, venueName, address, feeCents, cats, pin],
   );
 
   const missing = [

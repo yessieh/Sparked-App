@@ -35,6 +35,7 @@ import { GradientFill } from '../../../../components/AuthControls';
 import EventStub, { type FeedEvent } from '../../../../components/EventStub';
 import { useAuth } from '../../../../lib/auth';
 import { useEngagement } from '../../../../lib/engagement';
+import type { HoursWindow } from '../../../../lib/eventHours';
 import { enterActivates } from '../../../../lib/linkKeyboard';
 import { backOr } from '../../../../lib/navigation';
 import { socialUrl, type SocialPlatform } from '../../../../lib/socialLinks';
@@ -62,6 +63,8 @@ interface ProfileEvent {
   categories: string[] | null;
   /** Added to the payload by 0036 PART D. */
   location_approximate: boolean;
+  /** Added to the payload by 0039 PART H. */
+  hours: HoursWindow[] | null;
 }
 
 interface OrganizerProfile {
@@ -452,6 +455,7 @@ export default function OrganizerProfileScreen() {
       // is what the header note above is protecting.
       lane: laneFor(e.tier_id),
       location_approximate: e.location_approximate,
+      hours: e.hours,
       // distance_miles deliberately absent: no origin on this surface.
     }),
     [profile?.name, rsvpDelta],
