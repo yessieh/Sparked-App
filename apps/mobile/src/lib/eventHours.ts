@@ -320,6 +320,32 @@ export function hoursCardLines(hours: HoursWindow[]): { dates: string; hours: st
   };
 }
 
+/**
+ * A card's line 2 while Explore shows a FUTURE picked range (stage 4b, Jas
+ * 2026-12-10): "Sun, Dec 13 · 8:00am–1:00pm" — the first day that OPENS
+ * inside the range. Null otherwise: no future pick (from is not after now),
+ * or nothing opens in the range (only a carry-over from the night before),
+ * and the caller keeps the usual line.
+ * Picks the same window lib/eventTime.ts feedInstant does on a future pick,
+ * so the line and the Timeline header name the same day.
+ */
+export function hoursPickedLine(
+  hours: HoursWindow[],
+  range: { from: string; to: string },
+  now: Date,
+): string | null {
+  const from = Date.parse(range.from);
+  const to = Date.parse(range.to);
+  if (from <= now.getTime()) return null;
+  const w = hours.find((x) => {
+    const o = Date.parse(x.opens_at);
+    return o >= from && o <= to;
+  });
+  if (!w) return null;
+  const o = new Date(w.opens_at);
+  return `${dayLabel(localYMD(w.opens_at))} · ${clockRange(hhmmOf(o), hhmmOf(new Date(w.closes_at)))}`;
+}
+
 /** 0039's named errors in plain words. The forms should never reach these.
  *  Null when the message is not one of them. */
 export function hoursErrorMessage(message: string): string | null {

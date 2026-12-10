@@ -60,7 +60,7 @@ import {
   type SearchFilter,
 } from '../../../lib/eventFilters';
 import { useInterests } from '../../../lib/interests';
-import { dayLabel, localDayKey } from '../../../lib/eventTime';
+import { dayLabel, feedInstant, localDayKey } from '../../../lib/eventTime';
 import { MAX_RADIUS, useOrigin } from '../../../lib/origin';
 import { supabase } from '../../../lib/supabase';
 import { brand, tracking, trackingEm, useTheme } from '../../../theme';
@@ -587,18 +587,27 @@ export default function Explore() {
         // return set, it is the one tiebreak already to hand, and it is an
         // ENGAGEMENT SIGNAL — using it would put algorithmic ranking into the
         // feed through a tiebreak nobody would think to audit.
+        //
+        // STAGE 4b — THE KEY IS feed_at, NOT starts_at. lib/eventTime.ts
+        // feedInstant: starts_at for every event without hours (unchanged);
+        // with daily hours, the window it is in or next opens — or, on a
+        // future picked range, that range's own first opening. Computed here,
+        // once, against one `now`, and STORED on the row so the Timeline
+        // headers below read the same value the sort used.
+        const now = new Date();
         setEvents(
           (data ?? [])
             .map((r: FeedEvent & { tier_id?: string | null }) => ({
               ...r,
               lane: laneFor(r.tier_id),
+              feed_at: feedInstant(r.starts_at, r.hours, window, now),
             }))
             // Compared as instants, not as strings: a lexical compare is only
             // correct while every row carries the same UTC offset, which is
             // true of PostgREST today and is not something to lean on.
             .sort(
               (a: FeedEvent, b: FeedEvent) =>
-                new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime(),
+                new Date(a.feed_at ?? a.starts_at).getTime() - new Date(b.feed_at ?? b.starts_at).getTime(),
             ),
         );
       }
@@ -700,6 +709,14 @@ export default function Explore() {
    * is not on screen to label). `undefined` for every unblocked card and
    * whenever blocks are off, which leaves EventStub rendering as it always has.
    */
+  /**
+   * STAGE 4b: the picked range, for line 2 of daily-hours cards. Null with no
+   * date picked. A range picked from TODAY is passed too, and EventStub keeps
+   * line 2 unchanged for it — "future" is decided once, in
+   * lib/eventHours.ts hoursPickedLine (range start after now), not here.
+   */
+  const pickedRange = windowIsDefault ? null : dateWindow;
+
   const blockedByFor = useCallback(
     (item: FeedEvent) =>
       reveal ? blockedByLabel(item, activeBlocked, categoryOrder, labelOf) : undefined,
@@ -732,6 +749,7 @@ export default function Explore() {
         going={goingIds.has(item.id)}
         pastRadiusMi={pastRadiusMi}
         blockedBy={blockedBy}
+        pickedRange={pickedRange}
         onToggleSave={gated(() => toggleSave(item.id))}
         onToggleGoing={gated(() => toggleRsvp(item.id))}
         onTap={() => {
@@ -740,7 +758,7 @@ export default function Explore() {
         }}
       />
     ),
-    [savedIds, goingIds, rsvpDelta, gated, toggleSave, toggleRsvp],
+    [savedIds, goingIds, rsvpDelta, gated, toggleSave, toggleRsvp, pickedRange],
   );
 
   /**
@@ -769,9 +787,10 @@ export default function Explore() {
         onToggleGoing={gated(() => toggleRsvp(item.id))}
         onTap={() => router.push({ pathname: '/event/[id]', params: { id: item.id } })}
         blockedBy={blockedByFor(item)}
+        pickedRange={pickedRange}
       />
     ),
-    [savedIds, goingIds, rsvpDelta, gated, toggleSave, toggleRsvp, blockedByFor],
+    [savedIds, goingIds, rsvpDelta, gated, toggleSave, toggleRsvp, blockedByFor, pickedRange],
   );
 
   /**
@@ -843,7 +862,8 @@ export default function Explore() {
    * EmptyState is one element with four cells and not four elements.
    *
    * TIMELINE GROUPS BY LOCAL DAY, IN ARRIVAL ORDER. `visibleEvents` is sorted
-   * by starts_at since Arc F and is NOT re-sorted here; a day header is
+   * by feed_at (starts_at before stage 4b, and still for every event without
+   * daily hours) and is NOT re-sorted here; a day header is
    * emitted the first time a new day key appears. A DAY WITH NO EVENTS HAS NO
    * GROUP AND NO HEADER — the rows are built from the events that exist,
    * never from a calendar range with gaps filled in. Two rows sharing a
@@ -861,9 +881,11 @@ export default function Explore() {
     const out: Row[] = [];
     let lastDay: string | null = null;
     for (const event of visibleEvents) {
-      const key = localDayKey(event.starts_at);
+      // feed_at, the value the sort used (stage 4b) — see `load`.
+      const at = event.feed_at ?? event.starts_at;
+      const key = localDayKey(at);
       if (key !== lastDay) {
-        out.push({ kind: 'day', key, label: dayLabel(event.starts_at) });
+        out.push({ kind: 'day', key, label: dayLabel(at) });
         lastDay = key;
       }
       out.push({ kind: 'event', event });

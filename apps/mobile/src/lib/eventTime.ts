@@ -131,12 +131,96 @@ export function hasEnded(
   return eventCountdown(startsAtISO, endsAtISO, now).label === 'ENDED';
 }
 
+/**
+ * Explore's ordering and Timeline-header instant (stage 4b). The feed sorts by
+ * this and files each card under this instant's local day — one value for both,
+ * so a card can never sit under one day's header while sorting by another.
+ *
+ *   hours null      → starts_at, exactly as before 4b (Jas, 2026-12-10).
+ *   LIVE            → the opening of the first window still open at `now` or
+ *   (default range,   later: an event inside a window sorts by that window's
+ *   or a range        opening (≤ now, so among what is happening now), and
+ *   picked from       between windows by its NEXT opening — not by starts_at,
+ *   today)            which would float a Fri–Sun event to the top on Sunday
+ *                     under Friday's header.
+ *   FUTURE PICK     → that range's own first opening, ahead of a window
+ *   (range.from is    carried over from the night before (Jas, 2026-12-10:
+ *   a later day's     Saturday's 7pm opening beats Friday's 7pm–2am). Only
+ *   local midnight)   when no window OPENS inside the range does the
+ *                     carry-over decide.
+ *
+ * `>= anchor` on closes_at mirrors 0039's feed predicate (`closes_at >=
+ * window_from`), so the row the server admitted at its closing instant still
+ * finds its window here. starts_at is the fallback when nothing qualifies —
+ * a row the server would not have returned.
+ *
+ * LIVE ANCHORS ON `now`, NOT range.from: the default range is computed once at
+ * mount (index.tsx), so after a refocus range.from can be hours old, and an
+ * event open then but between windows now would sort by the window it left.
+ */
+export function feedInstant(
+  startsAtISO: string,
+  hours: HoursWindow[] | null | undefined,
+  range: { from: string; to: string },
+  now: Date,
+): string {
+  if (!hours || hours.length === 0) return startsAtISO;
+  const from = Date.parse(range.from);
+  const to = Date.parse(range.to);
+  if (from > now.getTime()) {
+    const own = hours.find((w) => {
+      const o = Date.parse(w.opens_at);
+      return o >= from && o <= to;
+    });
+    if (own) return own.opens_at;
+  }
+  const anchor = Math.max(from, now.getTime());
+  const w = hours.find((x) => Date.parse(x.closes_at) >= anchor && Date.parse(x.opens_at) <= to);
+  return w ? w.opens_at : startsAtISO;
+}
+
+/**
+ * The instant an event that has NOT ended is "about" right now (stage 4b) —
+ * what Saved buckets by and what Me's next-saved card picks by. For every
+ * event, with or without hours (Jas, 2026-12-10):
+ *
+ *   happening now   → `now` itself (bucket Today). With hours that means
+ *                     inside a window; without, between start and end — the
+ *                     same LIVE test eventCountdown draws.
+ *   between windows → the next opening.
+ *   not started     → starts_at.
+ *
+ * Before 4b this was starts_at for everything, so anything that started on an
+ * earlier day and was still running fell past both forward-looking buckets
+ * into Coming Up.
+ *
+ * CALLERS FILTER ENDED EVENTS FIRST (hasEnded). Given that, "no window closes
+ * after now" can only be the last window's closing instant, which
+ * eventCountdown still calls LIVE — so it reads as now.
+ */
+export function effectiveInstant(
+  startsAtISO: string,
+  endsAtISO: string | null | undefined,
+  hours: HoursWindow[] | null | undefined,
+  now: Date,
+): string {
+  const t = now.getTime();
+  if (hours && hours.length > 0) {
+    const w = hours.find((x) => Date.parse(x.closes_at) > t);
+    if (!w || Date.parse(w.opens_at) <= t) return now.toISOString();
+    return w.opens_at;
+  }
+  return eventCountdown(startsAtISO, endsAtISO, now).live ? now.toISOString() : startsAtISO;
+}
+
 export type SavedBucket = 'tonight' | 'weekend' | 'coming';
 
 /**
  * Saved-screen grouping (ported from the prototype's SavedScreen):
- * Tonight = starts today; This Weekend = the coming Sat/Sun; Coming Up =
- * everything later. Computed on-device from starts_at (architecture lock #4).
+ * Today = today; This Weekend = the coming Sat/Sun; Coming Up = everything
+ * later. Computed on-device (architecture lock #4). Callers pass
+ * effectiveInstant(), not starts_at (stage 4b). The key stays 'tonight' — the
+ * 4b rename was the label only.
  */
 export function savedBucket(startsAtISO: string, now: Date = new Date()): SavedBucket {
   const s = new Date(startsAtISO);

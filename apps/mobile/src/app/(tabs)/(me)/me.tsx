@@ -26,7 +26,13 @@ import SparkedLogo from '../../../components/SparkedLogo';
 import { useAuth } from '../../../lib/auth';
 import { useEngagement } from '../../../lib/engagement';
 import type { HoursWindow } from '../../../lib/eventHours';
-import { countdownLabelSpacing, countdownScale, eventCountdown, eventStatus } from '../../../lib/eventTime';
+import {
+  countdownLabelSpacing,
+  countdownScale,
+  effectiveInstant,
+  eventCountdown,
+  eventStatus,
+} from '../../../lib/eventTime';
 import { enterActivates } from '../../../lib/linkKeyboard';
 import { useGoToMain } from '../../../lib/navigation';
 import { useOrigin } from '../../../lib/origin';
@@ -604,14 +610,31 @@ function SignedInMe() {
           `starts_at.gte.${nowISO},ends_at.gte.${nowISO},and(ends_at.is.null,starts_at.gte.${graceISO})`,
         )
         .order('starts_at', { ascending: true })
-        .limit(5);
+        // 50, not 5 (stage 4b, Jas 2026-12-10). The pick below is no longer
+        // the first row by starts_at — an event that started Friday and next
+        // opens Sunday sorts AHEAD of one opening tonight by starts_at — so the
+        // right answer can sit past row 5. 50 makes that practically
+        // unreachable for one person's saves; it is still a cap, not a proof.
+        .limit(50);
       if (cancelled) return;
       // Confirm with the same util that RENDERS the countdown, so the row we
       // pick and the countdown we draw can never disagree about "ended".
+      // Then the soonest by lib/eventTime.ts effectiveInstant — the same
+      // instant Saved buckets by: happening now beats the next opening beats
+      // a later start. Strict `<` keeps starts_at order on ties.
       const rows = (data ?? []) as NextSavedEvent[];
-      const next = error
-        ? null
-        : (rows.find((r) => eventCountdown(r.starts_at, r.ends_at).label !== 'ENDED') ?? null);
+      let next: NextSavedEvent | null = null;
+      let nextAt = Infinity;
+      if (!error) {
+        for (const r of rows) {
+          if (eventCountdown(r.starts_at, r.ends_at, now).label === 'ENDED') continue;
+          const t = Date.parse(effectiveInstant(r.starts_at, r.ends_at, r.hours, now));
+          if (t < nextAt) {
+            next = r;
+            nextAt = t;
+          }
+        }
+      }
       setNextSaved(next);
       setNextSavedLoading(false);
     })();

@@ -1,6 +1,7 @@
 // Saved — bookmarked events grouped by WHEN they happen (design-reference
-// SavedScreen): Tonight / This Weekend / Coming Up, sections render only when
-// populated, grouping computed on-device from starts_at (architecture lock
+// SavedScreen): Today / This Weekend / Coming Up, sections render only when
+// populated, grouping computed on-device from lib/eventTime.ts
+// effectiveInstant — starts_at before stage 4b (architecture lock
 // #4). Compact EventStub variant with Going/Saved chips + RSVP counts.
 // Signed-out state is a small sign-in invitation (progressive gating) — the
 // tab itself stays reachable so the gate is an invitation, not a wall.
@@ -18,7 +19,7 @@ import SparkedLogo from '../../../components/SparkedLogo';
 import { useAuth } from '../../../lib/auth';
 import { useEngagement } from '../../../lib/engagement';
 import type { HoursWindow } from '../../../lib/eventHours';
-import { hasEnded, savedBucket, type SavedBucket } from '../../../lib/eventTime';
+import { effectiveInstant, hasEnded, savedBucket, type SavedBucket } from '../../../lib/eventTime';
 import { enterActivates } from '../../../lib/linkKeyboard';
 import { useGoToMain } from '../../../lib/navigation';
 import { supabase } from '../../../lib/supabase';
@@ -26,7 +27,9 @@ import { brand, useTheme } from '../../../theme';
 import { laneFor } from '../../../theme/categoryColors';
 
 const BUCKET_LABELS: Record<SavedBucket, string> = {
-  tonight: 'Tonight',
+  // "Today", not "Tonight" (stage 4b, Jas 2026-12-10): the bucket now holds
+  // whatever is open right now, often a morning. Label only — the key stays.
+  tonight: 'Today',
   weekend: 'This Weekend',
   coming: 'Coming Up',
 };
@@ -225,6 +228,11 @@ export default function Saved() {
     );
     const buckets: Record<SavedBucket, FeedEvent[]> = { tonight: [], weekend: [], coming: [] };
     const past: FeedEvent[] = [];
+    // ONE instant for the whole grouping, so two cards cannot be judged
+    // against clocks a few ms apart. And each upcoming card's effective
+    // instant (stage 4b), kept for the in-bucket sort below.
+    const now = new Date();
+    const at = new Map<string, number>();
     // Events the host DELETED. They stay in the attendee's history (0022) but
     // event_detail still filters deleted_at, so their rows must not offer a tap
     // that would land on an empty screen. Archived events are NOT in here —
@@ -263,22 +271,40 @@ export default function Saved() {
       // archived or deleted row once the SERVER's clock says it ended, but the
       // section split runs on the DEVICE's clock. At the boundary — or on a
       // skewed device — hasEnded could disagree and file a withdrawn listing
-      // under Tonight, which is exactly the state the amended rule forbids.
+      // under Today, which is exactly the state the amended rule forbids.
       // The flag wins: the server already ruled this is history, so it can only
       // ever be Past.
       if (r.deleted_at) inert.add(r.id);
-      if (r.archived_at || r.deleted_at || hasEnded(r.starts_at, r.ends_at)) past.push(event);
-      else buckets[savedBucket(r.starts_at)].push(event);
+      //
+      // STAGE 4b: bucketed by effectiveInstant, for every event with or
+      // without hours (Jas, 2026-12-10). By starts_at, anything that started
+      // on an earlier day and was still running missed both forward-looking
+      // buckets and fell into Coming Up. Now: happening now → Today; between
+      // daily windows → its next opening's bucket; not started → starts_at.
+      if (r.archived_at || r.deleted_at || hasEnded(r.starts_at, r.ends_at, now)) past.push(event);
+      else {
+        const eff = effectiveInstant(r.starts_at, r.ends_at, r.hours, now);
+        at.set(r.id, Date.parse(eff));
+        buckets[savedBucket(eff, now)].push(event);
+      }
     }
+    // Rows arrive starts_at-ordered; inside a bucket the effective instant
+    // decides (stable, so equal instants keep starts_at order). Then the
+    // Going-first partition, which is stable too.
+    const byAt = (list: FeedEvent[]) =>
+      [...list].sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0));
     return {
-      upcoming: BUCKET_ORDER.map((key) => ({
-        key,
-        label: BUCKET_LABELS[key],
-        items: [
-          ...buckets[key].filter((e) => goingIds.has(e.id)),
-          ...buckets[key].filter((e) => !goingIds.has(e.id)),
-        ],
-      })).filter((s) => s.items.length > 0),
+      upcoming: BUCKET_ORDER.map((key) => {
+        const sorted = byAt(buckets[key]);
+        return {
+          key,
+          label: BUCKET_LABELS[key],
+          items: [
+            ...sorted.filter((e) => goingIds.has(e.id)),
+            ...sorted.filter((e) => !goingIds.has(e.id)),
+          ],
+        };
+      }).filter((s) => s.items.length > 0),
       // Most-recent-first: rows arrive starts_at ASCENDING, so the reverse is
       // "just finished" at the top. No Going-first partition here — that rule
       // exists to surface commitments you still have to keep, and a finished

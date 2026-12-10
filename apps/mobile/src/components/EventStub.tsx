@@ -33,7 +33,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { GOING_COUNT_MIN } from '../lib/engagement';
-import { hoursCardLines, type HoursWindow } from '../lib/eventHours';
+import { hoursCardLines, hoursPickedLine, type HoursWindow } from '../lib/eventHours';
 import { countdownLabelSpacing, countdownScale, eventStatus, eventWhen } from '../lib/eventTime';
 import { useMinuteNow } from '../lib/useMinuteNow';
 import { brand, useTheme } from '../theme';
@@ -73,6 +73,10 @@ export interface FeedEvent {
   /** Daily hours (0039): one window per open day, or null = open the whole
    *  span. Absent and null render exactly as before stage 4a. */
   hours?: HoursWindow[] | null;
+  /** EXPLORE ONLY (stage 4b): lib/eventTime.ts feedInstant, computed once in
+   *  the feed's load and read by both its sort and its Timeline headers, so
+   *  the two cannot disagree. Never read by the card. */
+  feed_at?: string;
 }
 
 /**
@@ -148,6 +152,14 @@ export interface EventStubProps {
    * carries the state in words.
    */
   blockedBy?: string;
+  /**
+   * EXPLORE ONLY (stage 4b): the date range Explore asked for. While it is a
+   * FUTURE pick, a card with daily hours shows that range's first open day as
+   * line 2 — "Sun, Dec 13 · 8:00am–1:00pm" (lib/eventHours.ts
+   * hoursPickedLine). Absent, a range from today, or an event without hours:
+   * line 2 is unchanged. The countdown column stays live status either way.
+   */
+  pickedRange?: { from: string; to: string } | null;
 }
 
 /**
@@ -567,23 +579,30 @@ function WhenLines({
   startsAt,
   endsAt,
   hours,
+  pickedRange,
+  now,
 }: {
   startsAt: string;
   endsAt: string | null;
   hours?: HoursWindow[] | null;
+  pickedRange?: { from: string; to: string } | null;
+  now: Date;
 }) {
   const theme = useTheme();
   const when = eventWhen(startsAt, endsAt);
   const style = [styles.metaLine, { color: theme.colors.textMuted, fontFamily: theme.fonts.bodyMedium }];
   if (hours && hours.length > 0) {
     const lines = hoursCardLines(hours);
+    // Stage 4b: a future picked range swaps line 2 for that range's first
+    // open day; null keeps the usual "Daily …" line.
+    const picked = pickedRange ? hoursPickedLine(hours, pickedRange, now) : null;
     return (
       <>
         <Text numberOfLines={1} style={style}>
           {lines.dates}
         </Text>
         <Text numberOfLines={1} style={style}>
-          {lines.hours}
+          {picked ?? lines.hours}
         </Text>
       </>
     );
@@ -619,6 +638,7 @@ export default function EventStub({
   showDistance = false,
   pastRadiusMi,
   blockedBy,
+  pickedRange,
 }: EventStubProps) {
   const theme = useTheme();
   // Minute tick so the countdown stays current — local only, never a backend
@@ -699,7 +719,7 @@ export default function EventStub({
           >
             {event.title}
           </Text>
-          <WhenLines startsAt={event.starts_at} endsAt={event.ends_at} hours={event.hours} />
+          <WhenLines startsAt={event.starts_at} endsAt={event.ends_at} hours={event.hours} pickedRange={pickedRange} now={now} />
           {/* Last-resort label for an anonymous curbside post with no venue.
               "Local host", never "verified" — Sparked verifies nobody. */}
           <Text numberOfLines={1} style={[styles.metaLine, { color: theme.colors.textMuted, fontFamily: theme.fonts.bodyMedium }]}>
@@ -863,7 +883,7 @@ export default function EventStub({
             >
               {event.title}
             </Text>
-            <WhenLines startsAt={event.starts_at} endsAt={event.ends_at} hours={event.hours} />
+            <WhenLines startsAt={event.starts_at} endsAt={event.ends_at} hours={event.hours} pickedRange={pickedRange} now={now} />
             <Text numberOfLines={1} style={[styles.metaLine, { color: theme.colors.textMuted, fontFamily: theme.fonts.bodyMedium }]}>
               {event.venue_name ?? event.organizer_name ?? 'Local host'}
               {distanceSuffix(event.distance_miles, event.location_approximate)}
