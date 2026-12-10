@@ -113,6 +113,18 @@ the reader opened first.
 | --- | --- | --- | --- |
 | `6ae8374` (0031 applied) | Section 4: `41 → 43` | counted the header row | **40 → 42** |
 | `0d75cca` (post-drop-3arg baseline) | Section 4: `42 → 40 data rows` | correct | **42 → 40** |
+| `2026-11-12-pre-account-deletion.md` line 25 (`665e4e6`) | "all **507** data rows identical" | counted the 7 header rows | **500** |
+| `2026-11-23-pre-data-export.md` line 26 (`d4403d0`) | "all **509** data rows identical" | counted the 7 header rows | **502** |
+
+**The two 2026-11 totals, recorded 2026-12-10.** Each file's per-section
+figures are right (121 / 14 / 0 / 41 / 268 / 4 / 19 / 33 = 500, and
+121 / 14 / 0 / 43 / 268 / 4 / 19 / 33 = 502). Only the grand total is wrong:
+it adds one header row for each of the seven sections that have a table
+(Section 3 has none). Recounted from both files on 2026-12-10, data rows and
+header rows counted separately: 500 + 7 = 507, 502 + 7 = 509. The next
+baseline, `2026-11-24-pre-daily-hours.md`, states **504**, which is correct.
+**Both committed files stand unedited** (§5's reason); the true totals live
+here.
 
 **The true Arc C Section 4 sequence, measured from the four files on
 2026-09-17:** `2026-09-09-pre-date-bounds` **40** → `2026-09-09-post-date-bounds`

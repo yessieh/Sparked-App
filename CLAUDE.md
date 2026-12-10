@@ -25,6 +25,20 @@ follow-ups (a1500f3 combined two jobs into one commit).
 
 Machine-verify logic and state (typecheck, DOM/state checks, API probes). Never attempt visual verification of animations or motion via browser screenshots; list those for human feel-pass instead.
 
+# QA test events: the QA address only
+
+Claude Code may publish real test events, **but only at the QA address
+`18680 S Nogales Hwy`**, and **never using Jas's main account's free Curbside
+post**. Jas's own pass is the second QA. QA events stay until launch and are
+rolled forward with `scripts/qa-roll-forward.sql` (Supabase Dashboard → SQL
+Editor), not deleted at the end of an arc; `scripts/qa-cleanup.sql` as an
+arc-closing step is retired (ruled 2026-12-10; SPARKED_STATE.md → QA TEST
+DATA).
+
+*Why the address:* every QA tool matches events by that address prefix. A
+test event anywhere else can't be rolled forward or found in the pre-launch
+cleanup, and shows up in the feed as if it were real.
+
 # Migration code: paths in reports, applied only by the CLI
 
 Reports give migration file PATHS, never their full text. Migration code is

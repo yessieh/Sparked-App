@@ -3832,7 +3832,45 @@ Screen-reader confirmation; native (`AccessibilityInfo` path) not driven.
 
 **Baseline:** `main` @ `87070be`, web, 2026-11-13.
 
+# Entry 24 — 2026-12-10 — Daily hours: HOURS section, status, picked-day line
+
+**The arc:** stage 4a display (`7fb6d72`) and stage 4b ordering (`c3f619b`), on
+0039. Rules: SPARKED_STATE.md → DAILY HOURS.
+
+## What was built (4a)
+
+- **Event Detail HOURS section:** a `role="list"` of `role="listitem"` rows,
+  one per calendar day. Today's row carries an outlined **"Today"** pill as
+  text — not a colour-only cue. Closed days read **"Closed"** in `textMuted`.
+- **Times say which twelve:** "12:00pm (noon)", "12:00am (midnight)".
+- **"OPENS TODAY" fits one line** in Event Detail's countdown column at 390:
+  label letter-spacing drops from 1px to 0.4px for labels over 9 characters
+  (measured 61px wide in a 68px column, 2026-11-27).
+
+## Measured
+
+| What | Result |
+| ---- | ------ |
+| "Closed" (`textMuted`) on `#14213D`, dark, composited | **4.57:1** (2026-11-27) |
+| 4b picked-day line 2, e.g. "Sun, Dec 13 · 8:00am–12:00pm (noon)", List and Timeline | **not clipped** at 390 and 1280 (`scrollWidth` ≤ `clientWidth`, 2026-12-10) |
+
+## Human verification — Jas, NVDA (as reported, 2026-12-10)
+
+- **4a:** the HOURS section read correctly, row by row, with the Down arrow.
+- **4b:** the picked-day line ("Sun, Dec 13 · 8:00am–1:00pm") read in full.
+- **How to test:** browse mode, **Down arrow**. Tab alone moves only between
+  focusable controls and **skips non-focusable text** like these rows and
+  lines, so a Tab-only pass hears none of it and proves nothing.
+
+## Not established
+
+- Whether NVDA reads the **"Today"** pill on today's row: it renders only
+  while today is inside the event's span (tracker, NVDA checks still owed).
+- Light mode; native iOS / Android.
+
+**Baseline:** `main` @ `c3f619b`, web, 2026-12-10.
+
 ---
 
-**Still owed:** Entry 17 — AddressConfirm's Find result announcement (NVDA),
-unchanged by this arc.
+**Still owed:** Entry 17 — AddressConfirm's Find result announcement (NVDA);
+Entry 24 — NVDA reading "Today" in HOURS while an event is running.

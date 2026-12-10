@@ -182,8 +182,8 @@ Constant across ALL variants:
   A card drops off only when NEITHER state holds. Chips render per-state:
   Going (semantic green, full weight) survives unsave; Saved (muted)
   survives un-RSVP.
-- **Going gets structural priority, never hiding:** within each Tonight /
-  This Weekend / Coming Up group, Going events sort first; saved-only cards
+- **Going gets structural priority, never hiding:** within each Today (was
+  "Tonight" until 2026-12-10) / This Weekend / Coming Up group, Going events sort first; saved-only cards
   follow. "All / Going" filter pill row at top (locked pill language,
   gradient when active). All is the DEFAULT — nothing is ever hidden by
   default.
@@ -269,6 +269,9 @@ untouched (still the signup invitation).
   and the empty state — without it, a user whose events had all ended would
   lose their pills and be told to go bookmark something while their history
   sat right below.
+- **AMENDED 2026-12-10 (stage 4b):** the upcoming buckets read the EFFECTIVE
+  instant, not `starts_at`, for every event, and "Tonight" is labelled
+  "Today". See DAILY HOURS.
 
 
 
@@ -647,10 +650,11 @@ Polish batch, `751ebc7..0ef0867`. One entry per ruling.
 - **Curbside time fields mirror events (LOCKED 2026-11-13, Jas; `c385f8c`).**
   The optional start-time toggle is gone; Curbside uses the paid form's
   "Time · start → end" block (START / END, defaults 7:00 PM – 10:00 PM, the
-  same end-after-start rule and error). **Multi-day = one continuous span**,
-  start time on the first day to end time on the last — as on paid events. No
-  all-day posts. Supersedes the "Starts h:mm am/pm" confirmation line above
-  for Curbside.
+  same end-after-start rule and error). ~~**Multi-day = one continuous span**,
+  start time on the first day to end time on the last — as on paid events.~~
+  **AMENDED 2026-12-10 — multi-day is now DAILY HOURS by default, on paid
+  events and Curbside alike; see DAILY HOURS below.** No all-day posts.
+  Supersedes the "Starts h:mm am/pm" confirmation line above for Curbside.
 - **The free-post sentence shows on Curbside deletes only** (`58aa7dd`):
   "Deleting this won't give back your free Curbside post." Standard / Plus
   event deletes carry no credit sentence.
@@ -659,6 +663,82 @@ Polish batch, `751ebc7..0ef0867`. One entry per ruling.
   both create flows via `lib/geocode.ts` — ONE geocode interface. **Both
   flows CONFIRM the address since 2026-11-06** — see ADDRESS CONFIRMATION
   below.
+
+### DAILY HOURS (LOCKED 2026-11-24 → 2026-12-10)
+
+**The arc:** 0039 (`6edddd0`, evidence `a2dad12`) → stage 3 create forms
+(`76d1dcd`) → stage 4a display (`7fb6d72`) → QA roll-forward script
+(`bc075dc`) → stage 4b ordering (`c3f619b`).
+
+**AMENDS the 2026-11-13 continuous-span lock** (Curbside time fields, above):
+- **Daily hours (`events.hours`) are the multi-day DEFAULT.** A jsonb array of
+  `{opens_at, closes_at}` windows, one per open day, ISO with an offset.
+  **NULL = open the whole span** ("Open the whole time"). Never `[]`.
+  Single-day events and ranges over 31 days send NULL.
+- **`starts_at` = the first opening, `ends_at` = the last closing, exactly.**
+  0039's `events_validate_hours` trigger enforces it (`hours_span_mismatch`),
+  along with order, overlap, sorting, ≤24h per window and ≤31 windows. So
+  every existing reader of `starts_at` / `ends_at` (the ended test, the 72h
+  Curbside cap, pricing days) keeps working unchanged.
+- Middle days can be Closed; the first and last day cannot (they ARE
+  `starts_at` / `ends_at`).
+- The feed RPC admits an event with hours only if one of its OPEN windows
+  overlaps the requested range, so a range covering only closed days returns
+  nothing.
+
+**Stage 4a — display (`7fb6d72`):**
+- **Card line 2:** "Daily 8:00am–2:00pm" when every day matches, otherwise
+  "Hours vary"; closed days are named after either form ("· Sat closed").
+  Line 1 is the date range. No card height change.
+- **Status wording** (`lib/eventTime.ts` `eventStatus`; NULL hours =
+  `eventCountdown` exactly). Inside any window: **NOW / UNTIL 4PM**. Next
+  opening today: **8AM / OPENS TODAY**. Next opening another day:
+  **SUN / OPENS 8AM**. Before the first opening and after the last closing it
+  is the normal countdown (STARTS IN / ENDED). Event Detail's words: "Open now ·
+  until 4:00pm", "Opens today 8:00am", "Closed now · opens Sun 8:00am" (today
+  had a window), "Closed today · opens …" (it did not). Ruled by Jas: keep
+  "Closed now" after today's close, and keep STARTS IN before the first
+  opening.
+- **Event Detail HOURS section** (before LOCATION): one row per calendar day,
+  an outlined **Today** pill on today's row, closed days in muted "Closed",
+  and **"(noon)" / "(midnight)"** on any 12:xx time (everywhere times are
+  shown, create forms included).
+- **Bug fixed alongside:** card countdowns were FROZEN by React Compiler — a
+  discarded tick state re-rendered but reused the memoized countdown, so a
+  card never updated until remounted. Fixed with `lib/useMinuteNow.ts`, which
+  passes `now` into the status; applied to EventStub, Event Detail and Me.
+
+**Stage 4b — ordering (`c3f619b`):**
+- **One effective instant for Explore's sort AND its Timeline headers**
+  (`feedInstant`, stored on the row as `feed_at`, so the two cannot disagree).
+  No hours: `starts_at`, unchanged. Live: the window it is in, or its next
+  opening. A future picked range: that range's own first opening.
+- **Picked future day:** a daily-hours card's line 2 becomes that range's first
+  open day — "Sun, Dec 13 · 8:00am–1:00pm". The right column stays LIVE status.
+  With no date picked, line 2 is unchanged.
+- **Past-midnight windows:** a picked day's OWN opening beats a window carried
+  over from the night before (Saturday 7pm beats Friday 7pm–2am). The
+  carry-over decides only when nothing opens inside the range.
+- **Saved buckets ALL events (with or without hours) by the effective
+  instant**: happening now → Today; between windows → its next opening's
+  bucket; not started → `starts_at`. Fixes events that started on an earlier
+  day falling into Coming Up. **The "Tonight" bucket is renamed "Today"**
+  (label only; the key is unchanged). In-bucket order follows the same
+  instant, Going-first kept.
+- **Me "Next up" card** fetches 50 rows (was 5) and picks by the same
+  effective instant. Known gap, tracked: it re-picks only when saves change.
+
+### QA TEST DATA (LOCKED 2026-12-10)
+
+- **Claude Code may publish real test events — only at the QA address
+  `18680 S Nogales Hwy`**, and **never using Jas's main account's free
+  Curbside post**. Also a standing rule in `CLAUDE.md`.
+- **Jas's own pass is the second QA**, after Claude Code's.
+- **QA events stay until launch.** They are rolled forward with
+  `scripts/qa-roll-forward.sql` (hand-run in Supabase Dashboard → SQL Editor,
+  dev only), not recreated.
+- **Ending an arc with `scripts/qa-cleanup.sql` is RETIRED.** Test data goes
+  in one pre-launch cleanup instead (tracker).
 
 ### ADDRESS CONFIRMATION (LOCKED 2026-11-06)
 
@@ -1026,7 +1106,9 @@ image uploads, WYSIWYG description editor, ~~geocode confirmation~~ (DONE
 
 ### 4. Time is derived client-side (cost + correctness)
 - Countdowns, "NOW" badges, Tonight/Weekend grouping are computed ON-DEVICE from a single
-  immutable `starts_at` timestamp. Zero backend cost.
+  immutable `starts_at` timestamp. Zero backend cost. **Since 0039 also from
+  `events.hours`, still on-device** — the bucket is "Today" and its instant is
+  the effective one (DAILY HOURS, 2026-12-10).
 - **NEVER poll or subscribe to keep time displays current.** Refetch only on pull-to-refresh,
   screen focus, or cache expiry.
 - Supabase Realtime is NOT used in MVP. RSVP counts refresh on screen focus.
@@ -1531,7 +1613,7 @@ of reply and time-weighting, which are visible, or not at all.
 | **Filter finder** (Explore) | ✅ Proven | Inline expanding field; overlays dimmed feed (NOT full-screen). Matches filters only (interests/price/when/distance) via a **filter registry** array — new filters auto-searchable. Exact substring-on-label match (no fuzzy/keyword). Live "N nearby" counts computed from real events. Contiguous-only highlight. |
 | **Radius overflow** | ✅ Proven | SEARCH results only — feed stays strict in-radius. Triggers when in-radius matches < 3. Expansion cap `min(radius×1.5, radius+15mi)`. Overflow cards stepped-back, show BOTH "+X mi past radius" AND true total distance. Respects active filters. Finder counts stay strictly in-radius. ~~**Demo distances are a hardcoded `mi` field — production MUST compute from real geography (PostGIS).**~~ **DONE — PostGIS distance is live.** `events_within_radius` computes `st_distance / 1609.344` and the feed renders real values (0.4 / 1.2 / 3.38 mi verified 2026-08-16 during the 0028 pass). The hardcoded `mi` field exists only in the frozen reference. |
 | **Event detail** | ✅ Proven | Info card = full-width ticket (stripe/perforation/countdown). Category pills → outlined badges. RSVP "stamp" interaction (stripe turns green, Going chip + count, STAMPED mark animates in, CTA → confirmed). 1–3 photo gallery (swipeable hero w/ peek, gradient-pill dots, "1/3" counter, thumbnail strip w/ gold ring). "I'm Going" gradient primary; "Share" secondary outline. |
-| **Saved page** | ✅ Proven · **PAST SECTION ADDED 2026-07-29** | Ticket stubs grouped Tonight / This Weekend / Coming Up (section renders only if populated). Compact EventStub variant. Green "Going" / muted "Saved" chips + RSVP count. **Ended events now collapse into a "Past · N" section at the bottom** — see the Saved grouping lock below. |
+| **Saved page** | ✅ Proven · **PAST SECTION ADDED 2026-07-29** | Ticket stubs grouped Tonight (**"Today" since 2026-12-10**) / This Weekend / Coming Up (section renders only if populated). Compact EventStub variant. Green "Going" / muted "Saved" chips + RSVP count. **Ended events now collapse into a "Past · N" section at the bottom** — see the Saved grouping lock below. |
 | **Logged-out "Me"** | ✅ Proven | Signup invitation (not empty shell). Lists what an account unlocks. Browse + share stay open to guests. |
 | **Workspace slot** (Me hub) | ✅ Proven · **WIRED 2026-07-23 · REVISED 2026-07-29** | Three states off the real 0015 read path (`me.tsx`): non-host (`useMyWorkspace()` → null) = dashed "+ Create your first event" invitation (**navigates only — no workspace is created**, see the publish-time lock above); host = solid stats card — workspace name + **2 tiles (Active / Upcoming)** from `useWorkspaceStats()`, no gradient, taps `/workspace`; skeleton holds while the membership read resolves (never flashes the invitation, and its silhouette matches the 2-tile card so the slot doesn't reflow). **RSVPs / Saves were REMOVED from this card** — they are per-event numbers, and an aggregate "saves across everything" answered a question no host asks; they move to per-event display on the Workspace screen, zero-suppressed. The RPC still returns all four. At 2+ workspaces the slot shows ONE card — the most recently created (picker still DORMANT). |
 | **Workspace screen** (host) | ✅ **BUILT 2026-07-30** | `app/workspace.tsx` — header · ACTIVE/UPCOMING tiles · "+ New event" · published listings with Past collapse and per-event RSVP/save chips · destructive delete row. Migration 0017. See the lock below. |
@@ -2724,6 +2806,37 @@ Applied with the pinned CLI 2.109.1; `migration list`: 38 rows, 0 mismatches.
 +2 rows** (43 → 45); 1A 121 / 5A 268 unchanged; every other section
 row-identical.
 
+0039 daily hours (**APPLIED 2026-11-24**, `20261124000039_daily_hours.sql`,
+committed `6edddd0` on apply; arc evidence `a2dad12`). **`events.hours jsonb`**
+(NULL = open the whole span, no default) + **`app.validate_event_hours()`**
+behind the BEFORE INSERT OR UPDATE OF hours, starts_at, ends_at trigger
+`events_validate_hours`: seven named errors, all 23514, shape and rules in the
+migration header. The feed pair and the `event_detail` pair were dropped and
+recreated with an `hours` OUT column (an event with hours is in the feed only
+if an open window overlaps the date window); `app.organizer_profile` and
+`app.export_my_data` replaced in place, ACLs kept. Pricing, the Curbside span
+trigger and all "ended" logic untouched. **Grant surface:** `authenticated`
+gains SELECT / INSERT / UPDATE on `events.hours` (consumed by the Saved,
+Workspace and Me direct reads; the wizard draft and Curbside post; the
+wizard's draft re-entry); anon nothing; `app.validate_event_hours` revoked from
+PUBLIC, anon and authenticated, `postgres` keeps EXECUTE; the recreated pairs
+re-granted to anon + authenticated, PUBLIC revoked. Pre-apply check: **14
+rows, all ok** (Jas, 2026-11-24; grid not pasted) — six replaced bodies
+matched their committed hashes, five untouched functions matched, the
+column, function and trigger absent. Applied with the pinned CLI 2.109.1;
+`migration list` after apply: not recorded. **Suite
+`scripts/qa-0039-daily-hours.sql`: Section 1 11/11, Section 2 62/62, `0 | 0`**
+(Jas, 2026-11-24; Section 2's first run stopped on a fixture error in the
+suite, fixed there — 0039 not touched). The suite settled the header's
+UNVERIFIED premises: a CHECK cannot hold the cast — FALSE (2a); cannot hold
+the subquery — TRUE (2b); a trigger fires without EXECUTE — TRUE (2q, 2aa);
+JSON null → SQL NULL — TRUE inside Postgres (2c), through PostgREST not
+verified there. **Post-arc diff** `2026-11-24-pre-daily-hours.md` →
+`2026-11-24-post-daily-hours.md`: **Section 1 +3 rows** (1A 121 → 124),
+**Section 4 +1 row** (45 → 46); 5A 268 unchanged; every other section
+row-identical (pre-arc file: 504 data rows identical to
+`2026-11-23-post-data-export.md`).
+
 **Auth backend configured (2026-07-09, dashboard only — no app code):**
 email confirmations ON; Google OAuth provider ENABLED (GCP web client,
 callback `<project>.supabase.co/auth/v1/callback`; secret lives only in the
@@ -2798,8 +2911,9 @@ cold-start empty state at 2 while it was already in flight.*
 
 **ORDER AFTER THE ACCOUNT DELETION + DATA EXPORT ARC (Jas, 2026-11-23) — this
 governs the numbering below where they differ:**
-1. **Daily hours** — per-day hours for ALL events (e.g. a swap meet with shorter
-   Sunday hours). A schema change; its own SQL arc.
+1. ~~**Daily hours** — per-day hours for ALL events (e.g. a swap meet with shorter
+   Sunday hours). A schema change; its own SQL arc.~~ **✅ DONE 2026-12-10** —
+   0039 + stages 3, 4a, 4b; see DAILY HOURS (LOCKED 2026-11-24 → 2026-12-10).
 2. **Interests-first feed.**
 3. **Timeline** (item 1.5 below).
 4. **Map** (item 1.6).
@@ -2942,11 +3056,11 @@ real paths.
 |---|---|
 | `apps/mobile/src/app/(tabs)/` | Explore (`index.tsx`), Saved, Me, Workspace, `organizer/[id]`, `event/[id]` |
 | `apps/mobile/src/app/create/` | entry fork, `curbside.tsx` mini form, `event.tsx` 5-step wizard, `checkout.tsx` |
-| `apps/mobile/src/app/settings/` | the five Me-hub rows — all "Coming soon" stubs today |
+| `apps/mobile/src/app/(tabs)/(me)/settings/`, `(me,explore)/settings/interests.tsx` | the five Me-hub rows. **Built:** Privacy (recent places, Download my data, Delete account) and Interests & blocks (`400c931`). **Stubs:** Notifications, Appearance, Help & feedback (checked 2026-12-10) |
 | `apps/mobile/src/components/` | `EventStub`, `EventDetailView`, `SiteMap`, `MarkdownText`, `pickers`, `SparkedLogo` |
 | `apps/mobile/src/lib/` | `auth`, `supabase`, `engagement`, `workspace`, `geocode`, `eventTime`, `moderation` |
 | `apps/mobile/src/theme/` | `colors.ts` (the `Palette` token system), `categoryColors.ts` (lane resolver), `spacing`, `typography` |
-| `supabase/migrations/` | `0001`–`0032`, applied in order |
+| `supabase/migrations/` | `0001`–`0039`, applied in order |
 | `supabase/audits/` | `privilege_audit.sql` + dated `baselines/` |
 | `scripts/` | `qa-*.sql` behavioral suites, one per arc |
 | `docs/` | `SCHEMA_PLAN.md`, `BUILD_PLAN.md`, `ACCESSIBILITY.md` |

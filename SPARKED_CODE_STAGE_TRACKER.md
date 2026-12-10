@@ -511,6 +511,15 @@ and verified in Cursor/Claude Code.
       Insert+F5, retry. *Why:* the stale-buffer fix (`e4d8fac`) may not cover
       every path, and one more data point decides whether it is a second
       cause.
+- [ ] **NVDA checks still owed (Jas, human pass).** Test in browse mode with
+      the Down arrow — Tab alone skips non-focusable text (`docs/ACCESSIBILITY.md`
+      Entry 24).
+      1. **Entry 17 — AddressConfirm's Find result announcement** in both create
+         flows. *Why:* the announcement was built and DOM-checked, never heard.
+      2. **Event Detail HOURS while an event is running — does NVDA read the
+         "Today" pill on today's row?** Added 2026-12-10. *Why:* 4a's NVDA pass
+         read the section correctly, but "Today" only renders while today is
+         inside the event's span.
 - [ ] **Hoist the duplicated `onPress` at the 4 Polish 4 sites into named
       handlers** the next time each is touched: `EventDetailView.tsx`
       (organizer row), `(me)/workspace.tsx` ("View public profile"),
@@ -569,11 +578,13 @@ and verified in Cursor/Claude Code.
       opening `pickers.tsx` twice, and Entry 5's three ruled-not-fixed target
       failures (chevrons 24×26, day cells 77×30, AM/PM 37×21) are in the same
       file and can be decided in the same pass.
-      **ADD (2026-11-04): the TimeField AM/PM toggle runs 56px past the right
+      ~~**ADD (2026-11-04): the TimeField AM/PM toggle runs 56px past the right
       edge at 390px** (its row's `right` measured 446 against a 390 viewport,
       wizard "When & Where"). Pre-existing, found while verifying the address
       arc, not touched. *Why:* clipped controls on the narrowest phones — same
-      file, same arc.
+      file, same arc.~~ **CLOSED 2026-12-10 — fixed in stage 3 (`76d1dcd`):**
+      `minWidth: 0` on the TimeField input, which on web kept its default width
+      and pushed AM/PM off-screen. The rest of this item stays open.
       **THIS ITEM EXISTS BECAUSE THE FENCE HELD.** Arc D's brief said: if
       `pickers.tsx` needs a change, stop and report instead of editing it. The
       build measured, reported, and did not edit. That is the item, not a gap.
@@ -784,6 +795,16 @@ and verified in Cursor/Claude Code.
       row inside the radius, so the likely sequence is add-one-more, verify,
       then delete both.
 
+- [ ] **Pre-launch test-data cleanup — one pass, before launch (added
+      2026-12-10).** QA events now stay in dev until launch and are rolled
+      forward, not deleted per arc (SPARKED_STATE.md → QA TEST DATA). That
+      leaves one cleanup owed: the QA-address events, **including the 12 old
+      events `scripts/qa-roll-forward.sql` skipped** (Jas's count; the script
+      skips cancelled, soft-deleted, and non-draft Curbside posts with no
+      quota-ledger row), plus the Sabino fixture above. *Why:* dev is where
+      demos and screenshots happen; prod starts empty either way (LAUNCH
+      INFRASTRUCTURE).
+
 - [ ] **BLOCKER — 90-day hard-purge job is UNBUILT.** AD 8 states a 90-day
       retention window on soft-deleted events, and nothing enforces it: today
       `deleted_at` rows live forever. **A stated retention window that isn't
@@ -842,11 +863,21 @@ and verified in Cursor/Claude Code.
       makes a fresh empty account (seen 2026-11-12). *Why:* nothing tells the
       user it is a new account; standard Supabase behaviour, so a copy or
       onboarding cue at most.
-- [ ] **Daily hours arc — PLANNED NEXT** (SPARKED_STATE.md → OPEN WORK, order
-      of 2026-11-23). Per-day hours for ALL events, e.g. a swap meet with
-      shorter Sunday hours. *Why:* events store one continuous span; a
-      multi-day event with different hours each day cannot be described today.
-      A schema change — its own SQL arc.
+- [x] **CLOSED 2026-12-10 — daily hours are BUILT.** 0039 (`6edddd0`,
+      evidence `a2dad12`: QA suite + pre/post baselines 2026-11-24), stage 3
+      create forms (`76d1dcd`), stage 4a display (`7fb6d72`), QA roll-forward
+      script (`bc075dc`), stage 4b ordering (`c3f619b`). Rules:
+      SPARKED_STATE.md → DAILY HOURS; a11y Entry 24. **Merges two items:**
+      "Daily hours arc — PLANNED NEXT" (here: per-day hours for ALL events, e.g.
+      a swap meet with shorter Sunday hours — events stored one continuous
+      span) and "Daily hours / recurring events" (POST-LAUNCH POLISH: the form
+      could imply "nightly" while ONE span was stored; a 30-day market open
+      7–10pm read as one continuous event). **Recurring events (a series of
+      separate events) are NOT covered** — daily hours are windows inside one
+      event.
+      Left open, elsewhere: pricing for closed days and past-midnight windows
+      (POST-LAUNCH POLISH → Pricing revisit); minimum window length; the Me
+      "Next up" re-pick (ME HUB & SAVED); two NVDA checks.
 - [ ] **End-to-end test of "transfer ownership first" → the teams arc.** The
       409 refusal is proven in SQL (QA 0037 steps 2f–2j) but never driven
       through the Edge Function and the Privacy dialog. *Why:* no account can
@@ -1497,8 +1528,14 @@ migration lands between, the NAME is the anchor, not the number.
         leaked-password protection (the third accepted advisor warning — see
         below; enabling it there is what returns the baseline to 0 errors /
         2 accepted **on prod**).
-      - **Seed data stays dev-only.** `supabase/seed.sql` and
-        `scripts/qa-cleanup.sql` must never run against prod.
+      - **Seed data stays dev-only.** `supabase/seed.sql`,
+        `scripts/qa-cleanup.sql` and `scripts/qa-roll-forward.sql` must never
+        run against prod.
+      **CHECKLIST, restated 2026-12-10 (when launch prep starts):** (1) every
+      migration applied via the CLI, fresh; (2) the `delete-account` Edge
+      Function deployed; (3) auth providers configured (above); (4) the
+      production origin added to the Edge Function's CORS list (PRE-LAUNCH
+      COMPLIANCE GATE); (5) production keys in the app's env (above).
       Consequence worth stating: until this exists, there is exactly one
       database and every destructive query is one typo from mattering. That's
       acceptable now precisely BECAUSE there are no real users — it stops being
@@ -2043,6 +2080,11 @@ migration lands between, the NAME is the anchor, not the number.
       Fixed a real bug: 7 of the 10 events under "Coming Up" had already ended,
       because `savedBucket` only ever looked forward from `starts_at`.
       Subtitle now counts upcoming only.
+- [ ] **Me "Next up" card can show an ENDED event until a save changes
+      (found 2026-12-10, stage 4b testing).** The pick runs on mount and when
+      the saved set changes, not on tab focus or as time passes. Fix: re-pick
+      on tab focus (focus refetch, as Saved does — no polling). *Why:* the card
+      exists to say what's next, and it can name something that is over.
 - [x] **Anonymous Curbside identity copy — DONE (see PRICING & CURBSIDE).**
       "Verified neighbor" is gone from every surface; anonymous posts render
       the standard Organizer section reading **"Local host"**. **Standing
@@ -2329,13 +2371,23 @@ migration lands between, the NAME is the anchor, not the number.
 - [ ] **Positive social signals — a "New" badge now; "friends going" later.**
       *Why:* with counts hidden below 10 (`9060ec2`), a new event has no
       positive signal at all.
-- [ ] **Daily hours / recurring events.** The form can imply "nightly" while
-      ONE span is stored. Blast radius: the end-instant logic (6 server sites +
-      2 client) plus feed grouping. *Why:* a 30-day market open 7–10pm reads
-      as one continuous event.
 - [ ] **Pricing revisit — Plus is advertised at $49 but charged $15 (1-day)
       up to $49 (30+ days).** *Why:* the advertised price and the charged
       price disagree for every Plus event under 30 days.
+      **ADDED 2026-12-10 (daily hours):**
+      - **Billing for closed days and past-midnight windows.** The fee is
+        quoted on the stored span's calendar days, so a closed middle day is
+        billed, and a last window closing past midnight adds a day (as
+        checkout does). *Why:* whether a host pays for a day they are shut, or
+        for a day touched only by last night's closing, is a pricing call
+        nobody has made.
+      - **The "4 days" label doesn't match the open days** once a day is
+        closed (Jas, 2026-12-10). *Why:* the duration a host is shown and the
+        days the event is actually open disagree.
+- [ ] **Minimum daily-window length — anti-gaming idea (2026-12-10).** Nothing
+      stops a window of a few minutes (0039 caps a window at 24h, with no
+      minimum). *Why:* raised by Jas as an anti-gaming idea. An idea, not a
+      ruling; what it guards against and the threshold are the decision.
 
 ---
 
@@ -2443,6 +2495,14 @@ migration lands between, the NAME is the anchor, not the number.
       drift across sections, then a stale assertion. Worth deciding whether a
       dev-only connection string is cheaper than the loop. Dev project only,
       never prod.
+- [x] **AMENDED 2026-12-10 — QA events now STAY until launch.** Claude Code
+      may publish real test events only at the QA address below, never with
+      Jas's main account's free Curbside post; Jas's pass is the second QA.
+      Ended QA events are rolled forward with `scripts/qa-roll-forward.sql`
+      (Supabase Dashboard → SQL Editor). **Running `qa-cleanup.sql` to end an
+      arc is RETIRED**; the one remaining cleanup is the pre-launch item in
+      PRE-LAUNCH COMPLIANCE GATE. Rules: SPARKED_STATE.md → QA TEST DATA;
+      CLAUDE.md. The item below is kept as the record of the script itself.
 - [x] **QA cleanup runs from `scripts/qa-cleanup.sql`** — not ad-hoc DELETEs.
       The standing QA address is **`18680 S Nogales Hwy`**; use it for every
       test listing. The script previews, deletes (prefix-matched, because the

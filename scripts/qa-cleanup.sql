@@ -12,6 +12,12 @@
 -- HOW TO USE: run section 1, eyeball the rows, run section 2, then run
 -- section 3 to confirm. Safe to re-run — it is idempotent.
 --
+-- RETIRED AS AN ARC-CLOSING STEP, 2026-12-10 (SPARKED_STATE.md → QA TEST
+-- DATA). QA events now stay until launch and are moved forward with
+-- scripts/qa-roll-forward.sql instead of being deleted at the end of each
+-- arc. This file is kept for the ONE pre-launch test-data cleanup (tracker,
+-- PRE-LAUNCH COMPLIANCE GATE).
+--
 -- THE STANDING QA ADDRESS is '18680 S Nogales Hwy'. Use it for every test
 -- listing so cleanup stays a one-liner. Matching is PREFIX-based (`like`)
 -- because the geocoder rewrites what the host typed: the same test event has
